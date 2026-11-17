@@ -470,6 +470,8 @@ export async function buildTicketQr(
   tenantId: string,
   customerId: string,
   courseRunId?: string,
+  // Bulk download filtered by course: pick that course's oqim, not another course's.
+  courseId?: string,
 ): Promise<{ pngBuffer: Buffer; courseRunName: string; customerName: string }> {
   const customer = await prisma.customer.findFirst({
     where: { id: customerId, tenantId },
@@ -484,7 +486,9 @@ export async function buildTicketQr(
     where: {
       tenantId,
       customerId,
-      ...(courseRunId ? { courseRunId } : { courseRun: { endDate: { gte: today } } }),
+      ...(courseRunId
+        ? { courseRunId }
+        : { courseRun: { endDate: { gte: today }, ...(courseId ? { courseId } : {}) } }),
     },
     select: {
       courseRun: {
@@ -501,9 +505,18 @@ export async function buildTicketQr(
   });
 
   if (memberships.length === 0) {
+    // Tell "on an oqim that already ended" apart from "never put on an oqim".
+    const endedMembership = courseRunId
+      ? null
+      : await prisma.courseRunMember.findFirst({
+          where: { tenantId, customerId, ...(courseId ? { courseRun: { courseId } } : {}) },
+          select: { id: true },
+        });
     throw new TRPCError({
       code: 'PRECONDITION_FAILED',
-      message: "O'quvchi faol oqimga biriktirilmagan. Avval uni oqim ro'yxatiga qo'shing.",
+      message: endedMembership
+        ? "O'quvchining oqimi tugagan. Uni joriy oqim ro'yxatiga qo'shing."
+        : "O'quvchi faol oqimga biriktirilmagan. Avval uni oqim ro'yxatiga qo'shing.",
     });
   }
   // Only offline/intensiv oqims issue tickets. Pick among those — a student can also
