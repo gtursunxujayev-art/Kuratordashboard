@@ -184,7 +184,12 @@ export default function StudentsPage() {
       downloadBase64File(result.zipBase64, result.fileName, 'application/zip');
       setBulkQrMessage(
         `${result.included} ta QR yuklab olindi.`
-          + (result.skipped > 0 ? ` ${result.skipped} ta o‘tkazib yuborildi (oqimsiz).` : '')
+          + (result.skipped > 0
+            ? ` ${result.skipped} ta o‘tkazib yuborildi (joriy oflayn oqimda emas): `
+              + result.skippedList.map((row) => row.name).join(', ')
+              + (result.skipped > result.skippedList.length ? ' ...' : '')
+              + '. To‘liq ro‘yxat ZIP ichidagi otkazib-yuborilganlar.txt faylida.'
+            : '')
           + (result.truncated ? ' (Faqat birinchi 2000 ta o‘quvchi.)' : ''),
       );
     },
