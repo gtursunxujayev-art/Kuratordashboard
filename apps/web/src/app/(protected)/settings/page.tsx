@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '@/lib/trpc';
 import { useAuth } from '@/contexts/auth-context';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 type Tab =
   | 'templates'
@@ -27,6 +28,12 @@ export default function SettingsPage() {
       setActiveTab('courseRuns');
     }
   }, [isAdmin, isManager, isLoading]);
+
+  // ?tab=courseRuns (the archive page's back link) opens that tab directly.
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    if (requested === 'courseRuns') setActiveTab('courseRuns');
+  }, []);
 
   useEffect(() => {
     if (!isLoading && !isManager) router.replace('/dashboard');
@@ -630,7 +637,7 @@ function CourseRunsTab({
       await utils.settings.listCourseRuns.invalidate();
       await utils.dashboard.courseRuns.invalidate();
       setDeleteError('');
-      setDeleteSuccess('Oqim holati yangilandi.');
+      setDeleteSuccess('Oqim arxivga olindi.');
     },
     onError: (err) => {
       setDeleteSuccess('');
@@ -821,17 +828,28 @@ function CourseRunsTab({
   };
 
   const canHideRun = (endDate: string | Date) => new Date(endDate).getTime() < Date.now();
+  // Archived (isHidden) oqimlar live on /settings/arxiv so this list stays clean.
+  const activeRuns = (courseRuns ?? []).filter((run) => !run.isHidden);
+  const archivedCount = (courseRuns ?? []).length - activeRuns.length;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-gray-900">Kurs oqimlari</h2>
-        <button
-          onClick={openCreate}
-          className="px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700"
-        >
-          + Yangi oqim
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/settings/arxiv"
+            className="px-4 py-2 border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50"
+          >
+            Arxivlar ({archivedCount})
+          </Link>
+          <button
+            onClick={openCreate}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700"
+          >
+            + Yangi oqim
+          </button>
+        </div>
       </div>
 
       {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
@@ -1074,9 +1092,9 @@ function CourseRunsTab({
 
       {isLoading ? (
         <div className="text-gray-500 text-sm">Yuklanmoqda...</div>
-      ) : !courseRuns || courseRuns.length === 0 ? (
+      ) : activeRuns.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-500 text-sm">
-          Oqimlar topilmadi
+          {archivedCount > 0 ? "Faol oqimlar yo'q — barchasi arxivda" : 'Oqimlar topilmadi'}
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
@@ -1090,16 +1108,14 @@ function CourseRunsTab({
                 <th className="text-left px-4 py-3 font-medium text-gray-600">Hafta</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-600">Asosiy</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-600">O'quvchi</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-600">Holat</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {courseRuns.map((run) => (
-                <tr key={run.id} className={`hover:bg-gray-50 ${run.isHidden ? 'bg-gray-50/70' : ''}`}>
+              {activeRuns.map((run) => (
+                <tr key={run.id} className="hover:bg-gray-50">
                   <td className="px-4 py-3 font-medium text-gray-900">
                     {run.name}
-                    {run.isHidden && <span className="ml-2 text-xs text-gray-500">(yashirilgan)</span>}
                     {run.isSystemManaged && <span className="ml-2 text-xs text-cyan-700">(avtomatik intensiv)</span>}
                   </td>
                   <td className="px-4 py-3 text-gray-600">{run.course.name}</td>
@@ -1108,15 +1124,6 @@ function CourseRunsTab({
                   <td className="px-4 py-3 text-gray-600">{run.durationWeeks}</td>
                   <td className="px-4 py-3 text-gray-600">{run.baseLessons}</td>
                   <td className="px-4 py-3 text-gray-600">{run.studentCount ?? 0}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        run.isHidden ? 'bg-gray-100 text-gray-500' : 'bg-green-100 text-green-700'
-                      }`}
-                    >
-                      {run.isHidden ? 'Yashirilgan' : "Ko'rinadi"}
-                    </span>
-                  </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       {!run.isSystemManaged && <button
@@ -1141,14 +1148,12 @@ function CourseRunsTab({
                       {isAdmin && !run.isSystemManaged && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setHiddenMutation.mutate({ courseRunId: run.id, isHidden: !run.isHidden })
-                          }
-                          disabled={setHiddenMutation.isLoading || (!run.isHidden && !canHideRun(run.endDate))}
+                          onClick={() => setHiddenMutation.mutate({ courseRunId: run.id, isHidden: true })}
+                          disabled={setHiddenMutation.isLoading || !canHideRun(run.endDate)}
                           className="text-amber-700 text-xs hover:underline disabled:opacity-50"
-                          title={!run.isHidden && !canHideRun(run.endDate) ? 'Faqat tugagan oqim yashiriladi' : undefined}
+                          title={!canHideRun(run.endDate) ? 'Faqat tugagan oqim arxivlanadi' : undefined}
                         >
-                          {run.isHidden ? "Ko'rsatish" : 'Yashirish'}
+                          Arxivlash
                         </button>
                       )}
                       {!run.isSystemManaged && <button
