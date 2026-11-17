@@ -193,6 +193,7 @@ export const clientBotRouter = router({
       const usedNames = new Set<string>();
       let included = 0;
       let skipped = 0;
+      const skippedRows: Array<{ name: string; customerNumber: string; reason: string }> = [];
 
       for (const student of students) {
         let pngBuffer: Buffer;
@@ -201,11 +202,17 @@ export const clientBotRouter = router({
             ctx.tenantId,
             student.id,
             input.withoutOqim ? undefined : input.courseRunId,
+            input.courseId,
           ));
-        } catch {
-          // Students with no active oqim (or a non-offline course) simply can't have a
-          // ticket — skip them rather than failing the whole archive.
+        } catch (error) {
+          // Students with no current offline oqim can't get a working ticket — skip
+          // them, but record who and why so nobody silently goes missing.
           skipped += 1;
+          skippedRows.push({
+            name: student.name,
+            customerNumber: student.customerNumber,
+            reason: error instanceof Error ? error.message : "Noma'lum xatolik",
+          });
           continue;
         }
 
@@ -219,12 +226,20 @@ export const clientBotRouter = router({
         included += 1;
       }
 
+      if (skippedRows.length > 0) {
+        zip.file(
+          'otkazib-yuborilganlar.txt',
+          skippedRows.map((row) => `${row.name} (${row.customerNumber}) — ${row.reason}`).join('\r\n'),
+        );
+      }
+
       const zipBase64 = await zip.generateAsync({ type: 'base64' });
       return {
         zipBase64,
         fileName: `qr-kodlar-${new Date().toISOString().slice(0, 10)}.zip`,
         included,
         skipped,
+        skippedList: skippedRows.slice(0, 50),
         truncated: students.length >= MAX_RECIPIENTS,
       };
     }),
