@@ -82,9 +82,7 @@ model User {
   authProvider            String
   providerId              String?
   telegramId              String?   @unique
-  googleId                String?   @unique
   amocrmResponsibleUserId String?
-  utelManagerExternalId   String?
   isActive                Boolean   @default(true)
   lastLoginAt             DateTime?
   createdAt               DateTime  @default(now())
@@ -118,14 +116,11 @@ model User {
   @@index([tenantId])
   @@index([tenantId, isActive])
   @@index([tenantId, amocrmResponsibleUserId])
-  @@index([tenantId, utelManagerExternalId])
   @@index([username])
   @@index([email])
   @@index([phone])
   @@index([telegramId])
-  @@index([googleId])
   @@index([amocrmResponsibleUserId])
-  @@index([utelManagerExternalId])
   @@map("users")
 }
 
