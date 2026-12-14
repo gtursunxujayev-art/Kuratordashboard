@@ -352,7 +352,16 @@ export async function renderReportPdf(report: TenantReport): Promise<Buffer> {
   const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
   const browser = await puppeteer.launch({
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--font-render-hinting=none'],
+    // Low-memory flags for a container: /dev/shm is tiny there, and no GPU/extensions.
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--font-render-hinting=none',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      '--disable-extensions',
+      '--no-zygote',
+    ],
     ...(executablePath ? { executablePath } : {}),
   });
   try {

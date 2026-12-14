@@ -18,111 +18,10 @@ import { getClientBotWebhookSecret, handleClientBotWebhook } from './services/cl
 dotenv.config();
 
 const app = express();
-const TELEGRAM_SCHEDULER_INTERVAL_MS = 30_000;
-const TELEGRAM_REQUEST_TICK_INTERVAL_MS = 10 * 60_000;
-
-let requestDrivenSchedulerLastRunAt = 0;
-let requestDrivenSchedulerRunning = false;
-
-function shouldRunInternalScheduler(): boolean {
-  return process.env.NODE_ENV !== 'test';
-}
-
-function startTelegramInternalScheduler(): void {
-  if (!shouldRunInternalScheduler()) {
-    console.log(
-      JSON.stringify({
-        level: 'info',
-        event: 'telegram_internal_scheduler_disabled',
-        reason: 'test_environment',
-      }),
-    );
-    return;
-  }
-
-  console.log(
-    JSON.stringify({
-      level: 'info',
-      event: 'telegram_internal_scheduler_started',
-      intervalMs: TELEGRAM_SCHEDULER_INTERVAL_MS,
-      timezone: process.env.REPORT_TIMEZONE || 'Asia/Tashkent',
-    }),
-  );
-
-  let isTickRunning = false;
-
-  const tick = async () => {
-    if (isTickRunning) return;
-    isTickRunning = true;
-    try {
-      const [result, intensiveAttendance] = await Promise.all([
-        processDueTelegramScheduledSlots(new Date()),
-        finalizeExpiredIntensiveTransitAttendance(new Date()),
-      ]);
-      console.log(
-        JSON.stringify({
-          level: result.failed > 0 ? 'warn' : 'info',
-          event: 'telegram_internal_scheduler_tick',
-          ...result,
-          intensiveTransitFinalized: intensiveAttendance.finalized,
-        }),
-      );
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          level: 'error',
-          event: 'telegram_internal_scheduler_failed',
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    } finally {
-      isTickRunning = false;
-    }
-  };
-
-  // Run immediately after boot, then on interval.
-  setImmediate(() => {
-    void tick();
-  });
-  setInterval(() => {
-    void tick();
-  }, TELEGRAM_SCHEDULER_INTERVAL_MS);
-}
-
-function triggerRequestDrivenSchedulerTick(reason: string): void {
-  if (process.env.NODE_ENV === 'test') return;
-  const nowMs = Date.now();
-  if (requestDrivenSchedulerRunning) return;
-  if (nowMs - requestDrivenSchedulerLastRunAt < TELEGRAM_REQUEST_TICK_INTERVAL_MS) return;
-  requestDrivenSchedulerLastRunAt = nowMs;
-  requestDrivenSchedulerRunning = true;
-  void processDueTelegramScheduledSlots(new Date())
-    .then(async (result) => {
-      const intensiveAttendance = await finalizeExpiredIntensiveTransitAttendance(new Date());
-      console.log(
-        JSON.stringify({
-          level: result.failed > 0 ? 'warn' : 'info',
-          event: 'telegram_internal_scheduler_request_tick',
-          reason,
-          ...result,
-          intensiveTransitFinalized: intensiveAttendance.finalized,
-        }),
-      );
-    })
-    .catch((error) => {
-      console.error(
-        JSON.stringify({
-          level: 'error',
-          event: 'telegram_internal_scheduler_request_tick_failed',
-          reason,
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    })
-    .finally(() => {
-      requestDrivenSchedulerRunning = false;
-    });
-}
+// No in-process clock: an external cron (Railway Cron) calls POST /internal/scheduler/tick
+// a few times a day. Reports go out from delivery-logged slots over the last 36h, so each
+// is sent once even if a call is late or repeated.
+let isSchedulerTickRunning = false;
 
 const configuredOrigins = process.env.CORS_ORIGIN || process.env.FRONTEND_URL;
 const allowedOrigins = (configuredOrigins || 'http://localhost:3000,http://127.0.0.1:3000')
@@ -147,11 +46,6 @@ app.use(
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use((req, _res, next) => {
-  triggerRequestDrivenSchedulerTick(req.path || req.originalUrl || 'request');
-  next();
-});
-
 app.use((req, res, next) => {
   const started = Date.now();
   res.on('finish', () => {
@@ -346,6 +240,48 @@ const handleTelegramReportRun: express.RequestHandler = async (req, res) => {
 
 app.post('/internal/reports/telegram/run', handleTelegramReportRun);
 
+// Called by the external cron: sends every due Telegram report (daily, Monday weekly,
+// 1st-of-month monthly, curator noon/evening) and closes yesterday's intensiv "yolda" marks.
+app.post('/internal/scheduler/tick', async (req, res) => {
+  const authHeader = String(req.header('authorization') || '');
+  const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : null;
+  const providedSecret = bearer || String(req.header('x-internal-secret') || '').trim() || null;
+  if (!validateCronSecret(providedSecret)) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  }
+  if (isSchedulerTickRunning) {
+    return res.json({ ok: true, skipped: 'already_running' });
+  }
+
+  isSchedulerTickRunning = true;
+  try {
+    const [result, intensiveAttendance] = await Promise.all([
+      processDueTelegramScheduledSlots(new Date()),
+      finalizeExpiredIntensiveTransitAttendance(new Date()),
+    ]);
+    console.log(
+      JSON.stringify({
+        level: result.failed > 0 ? 'warn' : 'info',
+        event: 'scheduler_tick',
+        ...result,
+        intensiveTransitFinalized: intensiveAttendance.finalized,
+      }),
+    );
+    return res.json({ ok: true, ...result, intensiveTransitFinalized: intensiveAttendance.finalized });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        event: 'scheduler_tick_failed',
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return res.status(500).json({ ok: false, error: 'Scheduler tick failed' });
+  } finally {
+    isSchedulerTickRunning = false;
+  }
+});
+
 app.use('/api/trpc', trpcMiddleware);
 
 app.get('/api', (_req, res) => {
@@ -370,6 +306,5 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   res.status(statusCode).json({ error: message });
 });
 
-startTelegramInternalScheduler();
 
 export default app;

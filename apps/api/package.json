@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "node --env-file=.env --require tsx/cjs --watch --watch-preserve-output src/index.ts",
     "build": "tsc",
-    "start": "npm run migrate:deploy --workspace @kuratordashboard/db && node dist/index.js",
+    "start": "npm run migrate:deploy --workspace @kuratordashboard/db && node --max-old-space-size=768 dist/index.js",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
     "reconcile:runs": "tsx src/scripts/reconcile-run-data.ts",

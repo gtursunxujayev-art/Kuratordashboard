@@ -65,7 +65,14 @@ This order prevents UI/backend contract mismatch during rollout.
 
 - Webhook: `POST /webhooks/telegram` with `x-telegram-bot-api-secret-token`.
   - Important: webhook URL must point to API domain (Railway), not Web domain (Vercel).
-- Scheduler: `POST /internal/reports/telegram/run`
+- The API has **no in-process clock**. A Railway Cron must call
+  `POST /internal/scheduler/tick` (same `Authorization: Bearer <REPORT_CRON_SECRET>`).
+  It sends every due report (daily, Monday weekly, 1st-of-month monthly, curator noon/evening)
+  and closes yesterday's intensiv "yolda" marks. Calls are idempotent.
+  Schedule (UTC, Tashkent = UTC+5): `5 3 * * *` → once a day at 08:05 Tashkent; the
+  Monday call also sends the weekly report and the 1st-of-month call the monthly one.
+  If curator noon/evening reports are used, add their hours: `5 3,7,13 * * *`.
+- Manual single run: `POST /internal/reports/telegram/run`
   - Auth via `Authorization: Bearer <REPORT_CRON_SECRET>`
   - Body/query (admin/manager PDF): `audience=admin_manager&period=daily|weekly|monthly`
   - Body/query (curator text): `audience=curators&slot=noon|evening&period=daily`
