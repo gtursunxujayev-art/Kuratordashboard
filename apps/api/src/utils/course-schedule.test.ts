@@ -42,11 +42,16 @@ describe('isExerciseEligibleOnDate — mashq days', () => {
     }
   });
 
-  it('online: daily mashq Mon–Fri, no class days', () => {
+  it('online: live-lesson (class) mashq Mon–Sat', () => {
+    expect(isExerciseEligibleOnDate('class', monday, 'online', postCutoverRun)).toBe(true);
+    expect(isExerciseEligibleOnDate('class', saturday, 'online', postCutoverRun)).toBe(true);
+    expect(isExerciseEligibleOnDate('class', sunday, 'online', postCutoverRun)).toBe(false);
+  });
+
+  it('online: daily mashq Mon–Fri', () => {
     expect(isExerciseEligibleOnDate('homework', monday, 'online', postCutoverRun)).toBe(true);
     expect(isExerciseEligibleOnDate('homework', saturday, 'online', postCutoverRun)).toBe(false);
     expect(isExerciseEligibleOnDate('homework', sunday, 'online', postCutoverRun)).toBe(false);
-    expect(isExerciseEligibleOnDate('class', monday, 'online', postCutoverRun)).toBe(false);
   });
 });
 

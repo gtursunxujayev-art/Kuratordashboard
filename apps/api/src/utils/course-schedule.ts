@@ -50,7 +50,7 @@ export function isClassDayForRun(date: Date, category: string, runStartDate: Dat
 // - offline/intensiv: class mashq on the oqim's class days; daily mashq
 //   (homework/extra) on every other day — Sun–Thu for Fri/Sat oqims, Mon–Fri for
 //   older Sat/Sun oqims.
-// - online / additional service: no class days; daily mashq Mon–Fri.
+// - online / additional service: class mashq (live lessons) Mon–Sat; daily mashq Mon–Fri.
 export function isExerciseEligibleOnDate(
   type: string,
   date: Date,
@@ -64,7 +64,8 @@ export function isExerciseEligibleOnDate(
     return true;
   }
   const day = date.getDay();
-  if (type === 'class') return false;
+  // Online live lessons ("Jonli dars") run Monday–Saturday.
+  if (type === 'class') return day >= 1 && day <= 6;
   if (type === 'homework' || type === 'extra') return day >= 1 && day <= 5;
   return true;
 }
